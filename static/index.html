@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FOGPING</title>
+<script>
+  // Theme before first paint, so a dark-theme user never sees a light flash.
+  (function () {
+    var t = localStorage.getItem('fp_theme');
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  })();
+</script>
+<style>
+  /* Tokens: the FOGPING design system (tokens.css), copied as is. One accent
+     colour, --signal, is both the brand and the data colour; the state colours
+     only ever mean a state. */
+  :root, [data-theme="light"] {
+    --surface-0:#f5f6f7; --surface-1:#ffffff; --surface-2:#eceff1;
+    --line:#dde1e5; --grid:#e8ebee; --control-border:#848d96;
+    --ink:#1b1f23; --ink-muted:#5a636c;
+    --signal:#0b6e75; --signal-text:#0b6e75; --on-signal:#ffffff; --signal-soft:#d3e8e9;
+    --fog-outer:#0b6e7524; --fog-inner:#0b6e7552; --focus:#0b6e75;
+    --ok:#2e7a4e; --warn-text:#8a5300; --warn-bg:#fdf0d3; --crit-text:#b3261e; --crit-bg:#fce4e1;
+    --loss-1:#f6d98a; --loss-2:#c47414; --loss-3:#b8391f; --loss-4:#7d1616;
+    --down:#1b1f23; --shadow-popover:0 4px 12px rgba(16,24,32,0.14);
+  }
+  [data-theme="dark"] {
+    --surface-0:#0d1113; --surface-1:#151a1d; --surface-2:#1e252a;
+    --line:#2a3338; --grid:#20282c; --control-border:#66727a;
+    --ink:#e5eaed; --ink-muted:#97a3ab;
+    --signal:#3ec4bf; --signal-text:#5fd3cf; --on-signal:#0d1113; --signal-soft:#14393b;
+    --fog-outer:#3ec4bf26; --fog-inner:#3ec4bf55; --focus:#5fd3cf;
+    --ok:#4cc38a; --warn-text:#f0b44c; --warn-bg:#33270d; --crit-text:#ff8a7a; --crit-bg:#3b1613;
+    --loss-1:#5e5022; --loss-2:#94691f; --loss-3:#f26b3f; --loss-4:#ff9d8c;
+    --down:#e5eaed; --shadow-popover:0 4px 16px rgba(0,0,0,0.55);
+  }
+  :root {
+    --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
+    --radius-sm:2px; --radius-md:4px; --radius-lg:6px;
+    --row-height:28px; --nav-width:208px; --topbar-height:44px;
+    --font-sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Microsoft YaHei UI","Yu Gothic UI","Noto Sans CJK SC",sans-serif;
+    --font-mono:"Cascadia Mono",Consolas,"SF Mono",ui-monospace,Menlo,monospace;
+  }
+
+  * { box-sizing:border-box; margin:0; }
+  html, body { background:var(--surface-0); color:var(--ink); }
+  body { font-family:var(--font-sans); font-size:13px; line-height:20px; -webkit-font-smoothing:antialiased; }
+  .mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+  a { color:var(--signal-text); }
+  :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+             clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+  .skip { position:absolute; left:12px; top:-60px; z-index:50; background:var(--surface-1); color:var(--signal-text);
+          border:2px solid var(--signal); border-radius:var(--radius-md); padding:6px 12px; font-weight:600; text-decoration:none; }
+  .skip:focus { top:8px; }
+  [hidden] { display:none !important; }
+
+  /* Controls */
+  button, input, select { font:inherit; color:inherit; }
+  .btn { display:inline-flex; align-items:center; gap:var(--space-1); height:var(--row-height); padding:0 10px;
+         background:var(--surface-1); color:var(--ink); border:1px solid var(--control-border);
+         border-radius:var(--radius-md); cursor:pointer; white-space:nowrap; text-decoration:none; font-size:13px; }
+  .btn:hover { border-color:var(--signal); color:var(--signal-text); }
+  .btn.primary { background:var(--signal); border-color:var(--signal); color:var(--on-signal); }
+  .btn.danger { color:var(--crit-text); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .field { height:var(--row-height); padding:0 8px; background:var(--surface-1); border:1px solid var(--control-border);
+           border-radius:var(--radius-md); font-size:13px; }
+  .field:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
+  .seg { display:inline-flex; border:1px solid var(--control-border); border-radius:var(--radius-md); overflow:hidden; }
+  .seg button { border:0; background:var(--surface-1); padding:0 10px; height:26px; cursor:pointer;
+                font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background:var(--signal); color:var(--on-signal); }
+
+  /* Top bar */
+  .topbar { position:sticky; top:0; z-index:30; height:var(--topbar-height); display:flex; align-items:center;
+            gap:var(--space-4); padding:0 var(--space-4); background:var(--surface-1); border-bottom:1px solid var(--line); }
+  .wordmark { font-size:16px; font-weight:700; letter-spacing:.04em; color:var(--ink); line-height:1; }
+  .probe { font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
+  .search { width:min(320px, 32vw); margin-left:var(--space-4); }
+  .topbar .sp { flex:1; }
+  .run { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-muted); white-space:nowrap; }
+  .run i { width:8px; height:8px; border-radius:4px; background:var(--ok); }
+  .run.bad { color:var(--crit-text); }
+  .run.bad i { background:var(--crit-text); }
+
+  /* Shell: nav + main */
+  .shell { display:flex; min-height:calc(100vh - var(--topbar-height)); }
+  .side { width:var(--nav-width); flex:none; background:var(--surface-1); border-right:1px solid var(--line);
+          display:flex; flex-direction:column; position:sticky; top:var(--topbar-height);
+          height:calc(100vh - var(--topbar-height)); padding:var(--space-3) var(--space-2); }
+  .side a.nav { display:flex; align-items:center; gap:var(--space-2); height:32px; padding:0 var(--space-3);
+                border-radius:var(--radius-md); color:var(--ink); text-decoration:none; font-size:13px; }
+  .side a.nav:hover { background:var(--surface-2); }
+  .side a.nav[aria-current="page"] { background:var(--signal-soft); color:var(--signal-text); font-weight:600; }
+  .side .count { margin-left:auto; font-family:var(--font-mono); font-size:12px; padding:0 6px; border-radius:var(--radius-sm);
+                 background:var(--crit-bg); color:var(--crit-text); }
+  .side .foot { margin-top:auto; padding:var(--space-3); border-top:1px solid var(--line);
+                font-size:12px; color:var(--ink-muted); display:flex; flex-direction:column; gap:2px; }
+  .side .foot b { font-family:var(--font-mono); font-weight:500; color:var(--ink); }
+  .side .foot a { margin-top:var(--space-2); text-decoration:none; }
+  .side .foot a:hover { text-decoration:underline; }
+  main { flex:1; min-width:0; padding:var(--space-4) var(--space-6) var(--space-8); }
+  main:focus { outline:none; }
+
+  /* Page head: title, one-line summary; legend and time range once per page */
+  .head { display:flex; align-items:flex-end; gap:var(--space-4); flex-wrap:wrap; margin-bottom:var(--space-4); }
+  .head h1 { font-size:18px; line-height:24px; font-weight:600; }
+  .head .sum { color:var(--ink-muted); font-size:13px; }
+  .head .right { margin-left:auto; display:flex; align-items:center; gap:var(--space-4); flex-wrap:wrap; }
+  .legend { display:flex; gap:var(--space-3); font-size:12px; color:var(--ink-muted); align-items:center; flex-wrap:wrap; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .legend i { display:inline-block; width:14px; height:10px; }
+  .legend .lo { background:var(--fog-outer); }
+  .legend .li { background:var(--fog-inner); }
+  .legend .lm { height:2px; background:var(--signal); }
+  .legend .ll { height:8px; background:linear-gradient(90deg, var(--loss-1) 0 25%, var(--loss-2) 25% 50%, var(--loss-3) 50% 75%, var(--loss-4) 75%); }
+
+  /* FogPanel */
+  .panels { display:flex; flex-direction:column; gap:var(--space-3); }
+  .fp-wrap { position:relative; }
+  .fp-wrap.open { z-index:10; }
+  .fp { position:relative; z-index:1; background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md);
+        padding:12px 16px 8px; display:flex; flex-direction:column; gap:8px; }
+  .fp-wrap.open .fp { border-color:transparent; }
+  /* The panel shows only the target's name, centred, and the chart: status,
+     address and numbers live in the hover card. */
+  .fp-head { text-align:center; }
+  .fp-head h2 { font-size:17px; line-height:24px; font-weight:600; }
+  .fp svg { display:block; width:100%; height:212px; }
+  .fp .note { height:212px; display:flex; align-items:center; justify-content:center; color:var(--ink-muted); font-size:12px; }
+  /* Hover card: sits behind the chart (z-index 0 under the panel's 1) and
+     reaches above and below it, over the neighbours, never into the flow. */
+  .fp-pop { position:absolute; z-index:0; left:-12px; right:-12px; background:var(--surface-1);
+            border:1px solid var(--signal); border-radius:var(--radius-lg); box-shadow:var(--shadow-popover);
+            display:flex; flex-direction:column; }
+  .fp-pop .top { display:flex; gap:var(--space-6); align-items:flex-start; padding:12px 16px; flex-wrap:wrap; }
+  .fp-pop .hole { flex:none; }
+  .fp-pop .bottom { display:flex; gap:var(--space-8); padding:12px 16px 14px; flex-wrap:wrap; }
+  .m { min-width:96px; }
+  .m .l { font-size:12px; line-height:16px; font-weight:500; color:var(--ink-muted); white-space:nowrap; }
+  .m .v { font-family:var(--font-mono); font-size:24px; line-height:28px; font-weight:500; }
+  .m .v.warn { color:var(--warn-text); }
+  .m .v.crit { color:var(--crit-text); }
+  .m .s { font-size:12px; line-height:16px; color:var(--ink-muted); white-space:nowrap; }
+  .fp-pop .acts { margin-left:auto; display:flex; gap:var(--space-2); align-self:center; }
+  .fp-pop h3 { font-size:14px; line-height:20px; font-weight:600; margin-bottom:var(--space-1); }
+  .fp-pop .ev { flex:2 1 420px; min-width:0; }
+  .fp-pop .cfg { flex:1 1 260px; }
+
+  /* Tables */
+  table.t { width:100%; border-collapse:collapse; font-size:13px; }
+  table.t th { text-align:left; font-size:12px; font-weight:500; color:var(--ink-muted); padding:0 12px 4px 0; white-space:nowrap; }
+  table.t td { padding:4px 12px 4px 0; border-top:1px solid var(--line); height:var(--row-height); vertical-align:middle; }
+  table.t td.mono { font-family:var(--font-mono); font-size:12px; }
+  table.t td.act { text-align:right; white-space:nowrap; }
+  table.t tr.click { cursor:pointer; }
+  table.t tr.click:hover td { background:var(--surface-2); }
+  dl.kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:13px; }
+  dl.kv dt { color:var(--ink-muted); }
+  dl.kv dd { font-family:var(--font-mono); font-size:12px; overflow-wrap:anywhere; }
+
+  /* StatusBadge: told apart by text and shape; colour is the third cue. */
+  .b { display:inline-flex; align-items:center; gap:var(--space-1); font-size:12px; line-height:16px; font-weight:500;
+       padding:2px 6px; border-radius:var(--radius-sm); white-space:nowrap; }
+  .b.ok { padding-left:0; color:var(--ink-muted); font-weight:400; }
+  .b.ok::before { content:""; width:8px; height:8px; border-radius:4px; background:var(--ok); }
+  .b.jitter { background:var(--warn-bg); color:var(--warn-text); }
+  .b.loss { background:var(--crit-bg); color:var(--crit-text); }
+  .b.down { background:var(--down); color:var(--surface-1); }
+  .b.down::before { content:""; width:8px; height:8px; background:repeating-linear-gradient(45deg, var(--surface-1) 0 1.5px, var(--down) 1.5px 3px); }
+  .b.nodata { padding-left:0; color:var(--ink-muted); font-weight:400; }
+
+  /* The other pages */
+  .card { background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-4); margin-bottom:var(--space-4); }
+  .card h2 { font-size:14px; line-height:20px; font-weight:600; margin-bottom:var(--space-3); }
+  .empty { color:var(--ink-muted); padding:var(--space-6) 0; text-align:center; }
+  .hint { color:var(--ink-muted); font-size:12px; }
+  .row { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+  form.edit { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin-top:var(--space-3); }
+  form.edit label.chk { display:inline-flex; gap:6px; align-items:center; height:var(--row-height); }
+  .err { color:var(--crit-text); font-size:12px; }
+  .ok-msg { color:var(--signal-text); font-size:12px; }
+  .drop { outline:2px dashed var(--signal); outline-offset:4px; }
+  .ie-prev { margin-top:var(--space-3); padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-md); }
+  .ie-prev .warn { color:var(--warn-text); font-size:12px; margin:4px 0 8px; }
+  .ie-prev .rows { max-height:280px; overflow:auto; margin:8px 0; }
+  .ie-prev tr.add td.st { color:var(--signal-text); }
+  .ie-prev tr.skip td.st { color:var(--ink-muted); }
+  .ie-prev tr.invalid td { color:var(--crit-text); }
+  .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
+
+  @media (max-width: 860px) {
+    .side { display:none; }
+    .search { width:40vw; margin-left:0; }
+    main { padding:var(--space-3); }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<header class="topbar">
+  <span class="wordmark">FOGPING</span>
+  <span class="probe">fogping <span id="ver"></span></span>
+  <label class="sr-only" for="q" data-i18n="search">Search</label>
+  <input class="field search" id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search targets">
+  <span class="sp"></span>
+  <label class="sr-only" for="lang" data-i18n="language">Language</label>
+  <select class="field" id="lang">
+    <option value="zh">中文</option>
+    <option value="ja">日本語</option>
+    <option value="en">English</option>
+  </select>
+  <span class="run" id="run" role="status"><i aria-hidden="true"></i><span id="runText"></span></span>
+</header>
+
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <a class="nav" href="#/" data-route="dash" data-i18n="navDash">Dashboard</a>
+    <a class="nav" href="#/targets" data-route="targets" data-i18n="navTargets">Targets</a>
+    <a class="nav" href="#/anomalies" data-route="anom"><span data-i18n="navAnom">Anomalies</span><span class="count" id="anomCount" hidden></span></a>
+    <a class="nav" href="#/settings" data-route="settings" data-i18n="navSettings">Settings</a>
+    <div class="foot">
+      <span><span data-i18n="footTargets">Targets</span> <b id="fTargets">–</b></span>
+      <span><span data-i18n="footRetention">Kept</span> <b id="fRetention">–</b></span>
+      <a href="https://github.com/githubflyideas/fogping" target="_blank" rel="noopener">fogping on GitHub</a>
+    </div>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <!-- Dashboard: one column of fog charts, worst first, like SmokePing. -->
+    <section data-page="dash">
+      <div class="head">
+        <div>
+          <h1 data-i18n="navDash">Dashboard</h1>
+          <p class="sum" id="dashSum"></p>
+        </div>
+        <div class="right">
+          <div class="legend" aria-hidden="true">
+            <span><i class="lo"></i>p10–p90</span>
+            <span><i class="li"></i>p25–p75</span>
+            <span><i class="lm"></i><span data-i18n="lgMedian">median</span></span>
+            <span><i class="ll"></i><span data-i18n="lgLoss">loss</span></span>
+          </div>
+          <div class="seg" id="range" role="group" data-i18n-label="range" aria-label="Time range">
+            <button type="button" data-r="1h">1h</button><button type="button" data-r="6h">6h</button><button type="button" data-r="24h">24h</button><button type="button" data-r="7d">7d</button><button type="button" data-r="30d">30d</button>
+          </div>
+        </div>
+      </div>
+      <div class="panels" id="panels"></div>
+      <p class="empty" id="dashEmpty" hidden></p>
+    </section>
+
+    <!-- Anomalies: what is wrong now. Record only: nothing here sends a notice. -->
+    <section data-page="anom" hidden>
+      <div class="head"><div><h1 data-i18n="navAnom">Anomalies</h1><p class="sum" data-i18n="anomSum"></p></div></div>
+      <div class="card">
+        <table class="t">
+          <thead><tr><th data-i18n="colTarget">Target</th><th data-i18n="colStatus">Status</th><th data-i18n="colAddr">Address</th><th>p50</th><th>p95</th><th data-i18n="colLoss">Loss</th><th data-i18n="colBursts">Bursts</th></tr></thead>
+          <tbody id="anomRows"></tbody>
+        </table>
+        <p class="empty" id="anomEmpty" hidden data-i18n="anomNone"></p>
+      </div>
+    </section>
+
+    <!-- Targets: the list, and the editor when fogping runs with --edit. -->
+    <section data-page="targets" hidden>
+      <div class="head"><div><h1 data-i18n="navTargets">Targets</h1><p class="sum" id="tgtSum"></p></div>
+        <div class="right row">
+          <a class="btn" id="ieExport" href="/api/targets/export" download data-i18n="export">Export</a>
+          <button class="btn" id="ieImport" type="button" hidden data-i18n="import">Import…</button>
+          <input type="file" id="ieFile" accept=".json,application/json" hidden>
+        </div>
+      </div>
+      <div class="card" id="tgtCard">
+        <table class="t">
+          <thead><tr><th data-i18n="colName">Name</th><th data-i18n="colStatus">Status</th><th data-i18n="colType">Protocol</th><th data-i18n="colAddr">Address</th><th data-i18n="colGroup">Group</th><th data-i18n="colInterval">Interval</th><th></th></tr></thead>
+          <tbody id="tgtRows"></tbody>
+        </table>
+        <p class="hint" id="roHint" hidden data-i18n="readOnly"></p>
+        <form class="edit" id="tgtForm" autocomplete="off" hidden>
+          <label class="sr-only" for="fType" data-i18n="colType">Protocol</label>
+          <select class="field" id="fType"></select>
+          <label class="sr-only" for="fHost" data-i18n="phHost">Host or IP</label>
+          <input class="field mono" id="fHost" data-i18n-ph="phHost" placeholder="host or IP" size="22" required>
+          <label class="sr-only" for="fPort" data-i18n="phPort">Port</label>
+          <input class="field mono" id="fPort" type="number" min="1" max="65535" data-i18n-ph="phPort" placeholder="port" style="width:84px" hidden>
+          <label class="sr-only" for="fName" data-i18n="phName">Name (optional)</label>
+          <input class="field" id="fName" data-i18n-ph="phName" placeholder="name (optional)" size="18" maxlength="64">
+          <label class="sr-only" for="fGroup" data-i18n="phGroup">Group (optional)</label>
+          <input class="field" id="fGroup" data-i18n-ph="phGroup" placeholder="group (optional)" size="14" maxlength="64">
+          <label class="sr-only" for="fPace" data-i18n="phPace">Pace</label>
+          <select class="field" id="fPace"><option value="normal">normal · 60 s</option><option value="fast">fast · 15 s</option><option value="slow">slow · 300 s</option></select>
+          <label class="sr-only" for="fIv" data-i18n="phIv">Interval in seconds (overrides pace)</label>
+          <input class="field mono" id="fIv" type="number" min="1" max="86400" data-i18n-ph="phIvShort" placeholder="interval (s)" style="width:112px">
+          <span id="fOpts" class="row"></span>
+          <button class="btn primary" id="fSave" type="submit" data-i18n="add">Add</button>
+          <button class="btn" id="fCancel" type="button" hidden data-i18n="cancel">Cancel</button>
+          <span class="err" id="tgtErr" role="alert"></span>
+        </form>
+        <p class="hint" id="dropHint" hidden data-i18n="dropHint"></p>
+        <span class="ok-msg" id="ieMsg" role="status"></span>
+        <div class="ie-prev" id="iePreview" hidden>
+          <div><b id="ieTitle"></b></div>
+          <p class="warn" data-i18n="ieWarn"></p>
+          <div class="hint" id="ieSum"></div>
+          <div class="rows"><table class="t"><tbody id="ieRows"></tbody></table></div>
+          <div class="row">
+            <button class="btn primary" id="ieGo" type="button"></button>
+            <button class="btn" id="ieCancel" type="button" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings: this browser's view, and what the server runs with. -->
+    <section data-page="settings" hidden>
+      <div class="head"><div><h1 data-i18n="navSettings">Settings</h1></div></div>
+      <div class="card">
+        <h2 data-i18n="setView">This browser</h2>
+        <div class="set">
+          <span data-i18n="setTheme">Theme</span>
+          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
+            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button>
+          </div>
+          <label for="lang2" data-i18n="language">Language</label>
+          <select class="field" id="lang2" style="width:160px">
+            <option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option>
+          </select>
+        </div>
+      </div>
+      <div class="card">
+        <h2 data-i18n="setServer">This fogping</h2>
+        <dl class="kv" id="srvInfo"></dl>
+        <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// ---- words -----------------------------------------------------------------
+// Short sentences, no exclamation marks. "Anomaly", never "alert": fogping
+// records, it does not notify.
+const DICT = {
+  zh: {
+    skip: '跳到内容', search: '搜索', searchPh: '搜索目标、地址、分组', language: '界面语言',
+    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navAnom: '异常', navSettings: '设置',
+    footTargets: '目标', footRetention: '保留', days: '{0} 天', range: '时间范围', lgMedian: '中位数', lgLoss: '丢包',
+    dashSum: '{0} 个目标 · 过去 {1} · 更新于 {2}', dashSumAnom: '{0} 个目标，{3} 个异常 · 过去 {1} · 更新于 {2}',
+    noTargets: '还没有目标。', noTargetsEdit: '还没有目标，去「目标」页添加。', noMatch: '没有匹配「{0}」的目标。',
+    st_ok: '正常', st_jitter: '抖动', st_loss: '丢包', st_down: '不可达', st_nodata: '无数据', probeErr: '无法探测',
+    loading: '读取中', noData: '这段时间没有数据', unreachable: '无回复 · 不可达', fetchFail: '读取失败：{0}',
+    chartLabel: '{0} 过去 {1} 延迟分布',
+    mP50: 'p50 · 最近 5 分钟', mP95: 'p95', mJitter: '抖动', mLoss: '丢包', mAvail: '可用率 · 30 天',
+    sWin: '本时段 {0}', sBase: '基线 {0} · 30 天', sJitter: '相邻回复平均差', sBursts: '{0} 次突发', sAvail: '按送达的包计',
+    edit: '编辑', events: '异常事件', config: '探测配置', noEvents: '这段时间没有异常。',
+    colStart: '开始', colStatus: '状态', colWhat: '现象', colDur: '持续', ongoing: '进行中',
+    evLoss: '连续 {0} 个周期丢包，最高 {1}%', evLossNow: '连续 {0} 个周期丢包，最高 {1}%，当前 {2}%',
+    evDown: '连续 {0} 个周期无回复', evJitter: 'p50 {0}，超出基线 {1}σ',
+    cAddr: '地址', cProto: '协议', cProbe: '探测', cGroup: '分组', cRule: '异常规则',
+    probeEvery: '每 {0} s · {1}', rule: '最近一轮无回复 = 不可达；连续 3 轮丢包 = 丢包；p95 或抖动超出 4 小时基线 3.5σ = 抖动',
+    anomSum: '当前处于异常状态的目标。FOGPING 只记录、不报警。', anomNone: '现在所有目标都正常。',
+    colTarget: '目标', colAddr: '地址', colLoss: '丢包', colBursts: '突发', colName: '名称', colType: '协议', colGroup: '分组', colInterval: '间隔',
+    tgtSum: '{0} 个目标', export: '导出', import: '导入…', readOnly: '只读：以 --edit 启动 fogping 后才能增删改目标。',
+    phHost: '主机或 IP', phPort: '端口', phName: '名称（可选）', phGroup: '分组（可选）', phPace: '节奏', phIv: '间隔秒数（优先于节奏）', phIvShort: '间隔 (s)',
+    optional: '（可选）', add: '添加', save: '保存', cancel: '取消', del: '删除', fromPace: '（节奏）',
+    confirmDel: '停止探测「{0}」？\n历史数据会保留，用同名重新添加后会接上。',
+    dropHint: '也可以把 .json 文件拖到这张卡片上导入。',
+    ieWarn: '导入后本机会探测下面列出的每个地址。只导入你信任的文件。', ieAdd: '{0} 个新增', ieSkip: '{0} 个跳过', ieInvalid: '{0} 个无效',
+    ieStAdd: '+ 新增', ieStSkip: '跳过', ieStInvalid: '✕ 无效', ieRestore: '会接上同名已删除目标的历史', ieExists: '已有同名目标', ieDupe: '文件里前面已有同名',
+    ieConfirm: '导入 {0} 个目标', ieNothing: '没有可导入的', ieTooBig: '文件超过 1 MB。', ieFailed: '导入失败：', ieDone: '已导入 {0} 个目标。',
+    setView: '本浏览器', setTheme: '主题', themeLight: '浅色', themeDark: '深色', setServer: '这台 fogping',
+    sVersion: '版本', sRetention: '数据保留', sRaw: '原始样本保留', sEditable: '可编辑目标', yes: '是', no: '否（只读）',
+    recordOnly: 'FOGPING 只在界面和日志里记录异常，不发通知。需要报警时由 Zabbix 拉取数据去做。',
+  },
+  ja: {
+    skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
+    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navAnom: '異常', navSettings: '設定',
+    footTargets: 'ターゲット', footRetention: '保存', days: '{0} 日', range: '期間', lgMedian: '中央値', lgLoss: 'ロス',
+    dashSum: '{0} ターゲット · 直近 {1} · {2} 更新', dashSumAnom: '{0} ターゲット、異常 {3} · 直近 {1} · {2} 更新',
+    noTargets: 'ターゲットはまだありません。', noTargetsEdit: 'ターゲットはまだありません。「ターゲット」で追加できます。', noMatch: '「{0}」に一致するターゲットはありません。',
+    st_ok: '正常', st_jitter: '揺らぎ', st_loss: 'ロス', st_down: '到達不能', st_nodata: 'データなし', probeErr: '計測できません',
+    loading: '読み込み中', noData: 'この期間のデータはありません', unreachable: '応答なし · 到達不能', fetchFail: '読み込みに失敗しました：{0}',
+    chartLabel: '{0} 直近 {1} の遅延分布',
+    mP50: 'p50 · 直近 5 分', mP95: 'p95', mJitter: '揺らぎ', mLoss: 'ロス', mAvail: '可用率 · 30 日',
+    sWin: 'この期間 {0}', sBase: 'ベースライン {0} · 30 日', sJitter: '隣り合う応答の平均差', sBursts: 'バースト {0} 回', sAvail: '届いたパケットで計算',
+    edit: '編集', events: '異常イベント', config: '計測設定', noEvents: 'この期間に異常はありません。',
+    colStart: '開始', colStatus: '状態', colWhat: '内容', colDur: '継続', ongoing: '継続中',
+    evLoss: '{0} 周期連続でロス、最大 {1}%', evLossNow: '{0} 周期連続でロス、最大 {1}%、現在 {2}%',
+    evDown: '{0} 周期連続で応答なし', evJitter: 'p50 {0}、ベースラインより {1}σ 高い',
+    cAddr: 'アドレス', cProto: 'プロトコル', cProbe: '計測', cGroup: 'グループ', cRule: '異常の条件',
+    probeEvery: '{0} 秒ごと · {1}', rule: '最新の周期に応答なし = 到達不能、3 周期連続ロス = ロス、p95 か揺らぎが 4 時間のベースラインより 3.5σ 高い = 揺らぎ',
+    anomSum: '現在異常の状態にあるターゲットです。FOGPING は記録だけで、通知はしません。', anomNone: '現在すべてのターゲットが正常です。',
+    colTarget: 'ターゲット', colAddr: 'アドレス', colLoss: 'ロス', colBursts: 'バースト', colName: '名前', colType: 'プロトコル', colGroup: 'グループ', colInterval: '間隔',
+    tgtSum: '{0} ターゲット', export: 'エクスポート', import: 'インポート…', readOnly: '読み取り専用です。ターゲットの変更は fogping を --edit で起動すると使えます。',
+    phHost: 'ホストまたは IP', phPort: 'ポート', phName: '名前（任意）', phGroup: 'グループ（任意）', phPace: 'ペース', phIv: '間隔の秒数（ペースより優先）', phIvShort: '間隔 (s)',
+    optional: '（任意）', add: '追加', save: '保存', cancel: 'キャンセル', del: '削除', fromPace: '（ペース）',
+    confirmDel: '「{0}」の計測を止めますか？\n履歴は残り、同じ名前で追加し直すと続きから表示されます。',
+    dropHint: '.json ファイルをこのカードにドロップしてもインポートできます。',
+    ieWarn: 'インポートすると、このホストが下の各アドレスを計測します。信頼できるファイルだけをインポートしてください。', ieAdd: '追加 {0}', ieSkip: 'スキップ {0}', ieInvalid: '無効 {0}',
+    ieStAdd: '+ 追加', ieStSkip: 'スキップ', ieStInvalid: '✕ 無効', ieRestore: '削除済みの同名ターゲットの履歴を引き継ぎます', ieExists: '同じ名前のターゲットがあります', ieDupe: 'ファイル内の前の行と同じ名前です',
+    ieConfirm: '{0} ターゲットをインポート', ieNothing: 'インポートするものはありません', ieTooBig: 'ファイルが 1 MB を超えています。', ieFailed: 'インポートに失敗しました：', ieDone: '{0} ターゲットをインポートしました。',
+    setView: 'このブラウザ', setTheme: 'テーマ', themeLight: 'ライト', themeDark: 'ダーク', setServer: 'この fogping',
+    sVersion: 'バージョン', sRetention: 'データ保存期間', sRaw: '生サンプル保存期間', sEditable: 'ターゲット編集', yes: '可', no: '不可（読み取り専用）',
+    recordOnly: 'FOGPING は異常を画面とログに記録するだけで、通知はしません。アラートが必要なときは Zabbix がデータを取得して行います。',
+  },
+  en: {
+    skip: 'Skip to content', search: 'Search', searchPh: 'Search targets, addresses, groups', language: 'Language',
+    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navAnom: 'Anomalies', navSettings: 'Settings',
+    footTargets: 'Targets', footRetention: 'Kept', days: '{0} days', range: 'Time range', lgMedian: 'median', lgLoss: 'loss',
+    dashSum: '{0} targets · last {1} · updated {2}', dashSumAnom: '{0} targets, {3} anomalous · last {1} · updated {2}',
+    noTargets: 'No targets yet.', noTargetsEdit: 'No targets yet. Add one on the Targets page.', noMatch: 'No target matches "{0}".',
+    st_ok: 'OK', st_jitter: 'Jitter', st_loss: 'Loss', st_down: 'Down', st_nodata: 'No data', probeErr: 'Cannot probe',
+    loading: 'Loading', noData: 'No data in this period', unreachable: 'No reply · unreachable', fetchFail: 'Could not load: {0}',
+    chartLabel: '{0}, latency distribution over the last {1}',
+    mP50: 'p50 · last 5 min', mP95: 'p95', mJitter: 'Jitter', mLoss: 'Loss', mAvail: 'Availability · 30 d',
+    sWin: 'this period {0}', sBase: 'baseline {0} · 30 d', sJitter: 'mean gap between replies', sBursts: '{0} bursts', sAvail: 'by packets delivered',
+    edit: 'Edit', events: 'Anomalies', config: 'Probe settings', noEvents: 'No anomalies in this period.',
+    colStart: 'Start', colStatus: 'Status', colWhat: 'What', colDur: 'Duration', ongoing: 'ongoing',
+    evLoss: 'loss in {0} rounds in a row, worst {1}%', evLossNow: 'loss in {0} rounds in a row, worst {1}%, now {2}%',
+    evDown: 'no reply in {0} rounds in a row', evJitter: 'p50 {0}, {1}σ above baseline',
+    cAddr: 'Address', cProto: 'Protocol', cProbe: 'Probe', cGroup: 'Group', cRule: 'Anomaly rules',
+    probeEvery: 'every {0} s · {1}', rule: 'latest round got no reply = down; loss in 3 rounds in a row = loss; p95 or jitter 3.5σ above the last 4 hours = jitter',
+    anomSum: 'Targets in an anomalous state now. FOGPING records, it does not notify.', anomNone: 'Every target is OK right now.',
+    colTarget: 'Target', colAddr: 'Address', colLoss: 'Loss', colBursts: 'Bursts', colName: 'Name', colType: 'Protocol', colGroup: 'Group', colInterval: 'Interval',
+    tgtSum: '{0} targets', export: 'Export', import: 'Import…', readOnly: 'Read-only: start fogping with --edit to add, change or remove targets.',
+    phHost: 'host or IP', phPort: 'port', phName: 'name (optional)', phGroup: 'group (optional)', phPace: 'Pace', phIv: 'Interval in seconds (overrides pace)', phIvShort: 'interval (s)',
+    optional: ' (optional)', add: 'Add', save: 'Save', cancel: 'Cancel', del: 'Delete', fromPace: ' (pace)',
+    confirmDel: 'Stop probing "{0}"?\nIts history is kept, and comes back if you add the same name again.',
+    dropHint: 'You can also drop a .json file on this card to import it.',
+    ieWarn: 'Importing makes this host probe every address listed below. Only import files you trust.', ieAdd: '{0} to add', ieSkip: '{0} skipped', ieInvalid: '{0} invalid',
+    ieStAdd: '+ add', ieStSkip: 'skip', ieStInvalid: '✕ invalid', ieRestore: 'restores the history of a deleted target with this name', ieExists: 'a target with this name already exists', ieDupe: 'same name earlier in this file',
+    ieConfirm: 'Import {0} targets', ieNothing: 'Nothing to import', ieTooBig: 'The file is larger than 1 MB.', ieFailed: 'Import failed:', ieDone: 'Imported {0} targets.',
+    setView: 'This browser', setTheme: 'Theme', themeLight: 'Light', themeDark: 'Dark', setServer: 'This fogping',
+    sVersion: 'Version', sRetention: 'Data kept', sRaw: 'Raw samples kept', sEditable: 'Targets editable', yes: 'yes', no: 'no (read-only)',
+    recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notices. For alerting, Zabbix pulls the data.',
+  },
+};
+const LANGS = ['zh', 'ja', 'en'];
+let lang = localStorage.getItem('fp_lang');
+if (!LANGS.includes(lang)) {
+  const n = (navigator.language || 'en').toLowerCase();
+  lang = n.startsWith('zh') ? 'zh' : n.startsWith('ja') ? 'ja' : 'en';
+}
+const T = (k, ...a) => String((DICT[lang] && DICT[lang][k]) ?? DICT.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
+function applyWords() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = T(e.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(e => { e.placeholder = T(e.dataset.i18nPh); });
+  document.querySelectorAll('[data-i18n-label]').forEach(e => { e.setAttribute('aria-label', T(e.dataset.i18nLabel)); });
+  $('lang').value = lang; $('lang2').value = lang;
+}
+
+// ---- numbers -----------------------------------------------------------------
+// Monospace, fixed decimals, the unit after a space.
+const isNum = v => typeof v === 'number' && isFinite(v);
+const fmtMs = v => !isNum(v) ? '–' : (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' ms';
+const fmtPct = v => !isNum(v) ? '–' : v.toFixed(v > 0 && v < 0.1 ? 2 : 1) + '%';
+const pad = n => String(n).padStart(2, '0');
+const hhmm = s => { const d = new Date(s * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const mmdd = s => { const d = new Date(s * 1000); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' min';
+  if (sec < 86400) return `${Math.floor(sec / 3600)} h ${pad(Math.round(sec % 3600 / 60))} min`;
+  return `${Math.floor(sec / 86400)} d ${Math.round(sec % 86400 / 3600)} h`;
+}
+// Linear-interpolated quantile of a sorted array.
+function quant(srt, p) {
+  if (!srt.length) return undefined;
+  const i = (srt.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  return srt[lo] + (srt[hi] - srt[lo]) * (i - lo);
+}
+// Weighted median of [value, weight] pairs.
+function wmed(arr) {
+  arr = arr.filter(x => isNum(x[0]) && x[1] > 0).sort((a, b) => a[0] - b[0]);
+  if (!arr.length) return undefined;
+  const half = arr.reduce((s, x) => s + x[1], 0) / 2;
+  let acc = 0;
+  for (const [v, w] of arr) { acc += w; if (acc >= half) return v; }
+  return arr[arr.length - 1][0];
+}
+
+// ---- server ------------------------------------------------------------------
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (res.status === 401) { location.href = '/login'; throw new Error('sign in'); }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
+async function sendJSON(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+    body: body == null ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
+
+// ---- state -------------------------------------------------------------------
+const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 2592000 };
+let range = localStorage.getItem('fp_range');
+if (!RANGES[range]) range = '6h';
+let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
+let cfgs = [];            // GET /api/targets: interval, pace, options per target
+let info = {};            // GET /api/version
+let probeTypes = [];
+const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
+const detail = new Map(); // name -> { at, p50recent, base95, avail }
+let query = '';
+
+const cfgOf = name => cfgs.find(c => c.name === name);
+const typeInfo = type => probeTypes.find(p => p.type === type) || { type, label: String(type || '').toUpperCase(), uses_port: false, options: [] };
+const BAD = ['down', 'loss', 'jitter'];
+
+// ---- the model behind one fog chart --------------------------------------------
+// Raw rounds (windows up to 24 h) are pooled into time buckets and the five fog
+// percentiles computed from every reply; hourly rows (longer windows) carry them
+// already ("fog"). Rows rolled up by an older fogping only have min/p50/p90:
+// their outer band is min..p90 and they have no inner band.
+function buildModel(d, from, to, intervalSec) {
+  const out = { from, to, buckets: [], hourly: d.tier === 'hourly' };
+  if (out.hourly) {
+    let lossW = 0, nW = 0, jitW = 0, jN = 0, bursts = 0;
+    const p50s = [], p95s = [];
+    for (const b of d.buckets || []) {
+      let q = null;
+      if (b.fog && b.fog.length === 5) q = b.fog;
+      else if (b.q) q = [b.q[0], b.q[1], b.q[1], b.q[1], b.q[2]];
+      const n = b.n || 1, p95 = isNum(b.p95) ? b.p95 : (b.q ? b.q[2] : undefined);
+      out.buckets.push({ t0: b.t, t1: b.t + 3600, q, loss: isNum(b.loss) ? b.loss : null,
+        down: !q && n > 0, burst: (b.bursts || 0) > 0, legacy: !b.fog });
+      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
+      if (q) { p50s.push([q[2], n]); p95s.push([p95, n]); }
+      if (isNum(b.jitter)) { jitW += b.jitter * n; jN += n; }
+      bursts += b.bursts || 0;
+    }
+    out.stats = { p50: wmed(p50s), p95: wmed(p95s), loss: nW ? lossW / nW : undefined, jitter: jN ? jitW / jN : undefined, bursts };
+    return out;
+  }
+  const span = to - from;
+  const step = Math.max(intervalSec || 60, Math.ceil(span / 180));
+  const nb = Math.ceil(span / step);
+  const acc = Array.from({ length: nb }, () => ({ ms: [], s: 0, r: 0, b: false }));
+  const pool = [];
+  let sent = 0, recv = 0, bursts = 0, jit = 0, jn = 0;
+  for (const r of d.rounds || []) {
+    if (!r.s) continue; // could not be measured: not loss, left out of everything
+    const i = Math.min(nb - 1, Math.floor((r.t - from) / step));
+    if (i < 0) continue;
+    const a = acc[i], ms = r.ms || [];
+    a.s += r.s; a.r += r.r; if (r.b) { a.b = true; bursts++; }
+    for (const v of ms) { a.ms.push(v); pool.push(v); }
+    for (let k = 1; k < ms.length; k++) { jit += Math.abs(ms[k] - ms[k - 1]); jn++; }
+    sent += r.s; recv += r.r;
+  }
+  acc.forEach((a, i) => {
+    if (!a.s) return;
+    a.ms.sort((x, y) => x - y);
+    out.buckets.push({ t0: from + i * step, t1: from + (i + 1) * step,
+      q: a.ms.length ? [.1, .25, .5, .75, .9].map(p => quant(a.ms, p)) : null,
+      loss: (a.s - a.r) / a.s * 100, down: a.r === 0, burst: a.b });
+  });
+  pool.sort((x, y) => x - y);
+  out.stats = { p50: quant(pool, .5), p95: quant(pool, .95), loss: sent ? (sent - recv) / sent * 100 : undefined,
+                jitter: jn ? jit / jn : undefined, bursts };
+  return out;
+}
+
+// Anomaly events in a window, from the buckets: runs of no-reply buckets (down),
+// of loss bursts or loss of 5% and more (loss), and of a median far above the
+// window's own (jitter: robust z of 3.5 and at least 1 ms, like the server's
+// status rule). Runs of one kind at most one bucket apart are merged.
+function findEvents(m) {
+  const bs = m.buckets, ev = [];
+  const meds = bs.filter(b => b.q).map(b => b.q[2]).sort((a, b) => a - b);
+  const base = quant(meds, .5);
+  const mad = quant(meds.map(v => Math.abs(v - base)).sort((a, b) => a - b), .5) || 0;
+  const thr = isNum(base) ? base + Math.max(1, 3.5 * 1.4826 * mad) : Infinity;
+  const kindOf = b => b.down ? 'down' : (b.burst || (b.loss || 0) >= 5) ? 'loss' : (b.q && b.q[2] > thr) ? 'jitter' : null;
+  let cur = null;
+  bs.forEach((b, i) => {
+    const k = kindOf(b);
+    if (k && cur && cur.kind === k && i - cur.last <= 2) { cur.last = i; cur.end = b.t1; cur.n++; cur.items.push(b); return; }
+    if (k) { cur = { kind: k, last: i, start: b.t0, end: b.t1, n: 1, items: [b] }; ev.push(cur); }
+  });
+  const bw = bs.length ? bs[0].t1 - bs[0].t0 : 0;
+  for (const e of ev) {
+    e.ongoing = e.end >= m.to - bw;
+    e.maxLoss = Math.max(...e.items.map(b => b.loss || 0));
+    e.nowLoss = e.items[e.items.length - 1].loss || 0;
+    e.peak = Math.max(...e.items.map(b => b.q ? b.q[2] : 0));
+    e.sigma = mad > 0 ? (e.peak - base) / (1.4826 * mad) : null;
+  }
+  return ev;
+}
+function eventText(e) {
+  if (e.kind === 'down') return T('evDown', e.n);
+  if (e.kind === 'loss') return e.ongoing ? T('evLossNow', e.n, e.maxLoss.toFixed(1), e.nowLoss.toFixed(1)) : T('evLoss', e.n, e.maxLoss.toFixed(1));
+  return T('evJitter', fmtMs(e.peak), e.sigma == null ? '>3.5' : e.sigma.toFixed(1));
+}
+
+// ---- drawing -------------------------------------------------------------------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Top of the Y axis: max(10 ms, p90 max x 1.15), on a 1/2/5 step. The 10 ms floor
+// keeps a healthy low-latency link a quiet flat line instead of magnified noise.
+function yScale(vmax) {
+  const top = Math.max(10, vmax * 1.15);
+  const raw = top / 5, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map(k => k * p).find(s => s >= raw);
+  return { step, max: step * Math.ceil(top / step - 1e-9) };
+}
+const TICKS = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+// Loss strip steps (by lightness): up to 1%, 5%, 20%, above.
+const lossVar = l => l <= 1 ? '--loss-1' : l <= 5 ? '--loss-2' : l <= 20 ? '--loss-3' : '--loss-4';
+
+function drawChart(svg, m, uid) {
+  const W = Math.max(320, Math.round(svg.clientWidth || svg.parentNode.clientWidth || 900)), H = 212;
+  const L = 52, R = W - 12, top = 16, bot = 168;
+  const x = t => Math.max(L, Math.min(R, L + (t - m.from) / (m.to - m.from) * (R - L)));
+  const vmax = Math.max(0, ...m.buckets.filter(b => b.q).map(b => b.q[4]));
+  const ys = yScale(vmax), y = v => bot - Math.min(v, ys.max) / ys.max * (bot - top);
+  const f = v => v.toFixed(1);
+  const mono = 'font-family:var(--font-mono);font-size:11px';
+  let s = `<defs><pattern id="dz-${uid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<line x1="0" y1="0" x2="0" y2="8" style="stroke:var(--crit-text);stroke-width:1;opacity:.28"></line></pattern></defs>`;
+  for (let v = 0; v <= ys.max + 1e-9; v += ys.step) {
+    const yy = f(y(v)), last = v + ys.step > ys.max + 1e-9;
+    s += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" style="stroke:var(--grid);stroke-width:1"></line>` +
+         `<text x="${L - 8}" y="${f(y(v) + 4)}" text-anchor="end" style="fill:var(--ink-muted);${mono}">${+v.toFixed(3)}${last ? 'ms' : ''}</text>`;
+  }
+  // no-reply stretches: thin hatching, not a pink block
+  const evs = findEvents(m);
+  for (const e of evs.filter(e => e.kind === 'down')) {
+    const x0 = x(e.start), x1 = x(e.end);
+    s += `<rect x="${f(x0)}" y="${top}" width="${f(Math.max(1, x1 - x0))}" height="${bot - top}" style="fill:url(#dz-${uid})"></rect>`;
+    if (x1 - x0 > 140) s += `<text x="${f((x0 + x1) / 2)}" y="${f((top + bot) / 2 + 4)}" text-anchor="middle" style="fill:var(--crit-text);font-size:12px">${esc(T('unreachable'))}</text>`;
+  }
+  // fog bands and the median, one shape per stretch of buckets with replies
+  const segs = []; let seg = [];
+  m.buckets.forEach((b, i) => {
+    const prev = m.buckets[i - 1];
+    if (!b.q || (prev && b.t0 - prev.t1 > (b.t1 - b.t0) * 0.5)) { if (seg.length) segs.push(seg); seg = []; }
+    if (b.q) seg.push(b);
+  });
+  if (seg.length) segs.push(seg);
+  for (const sg of segs) {
+    const pts = sg.length === 1 ? [[sg[0].t0, sg[0]], [sg[0].t1, sg[0]]] : sg.map(b => [(b.t0 + b.t1) / 2, b]);
+    const band = (lo, hi) => pts.map(([t, b]) => `${f(x(t))},${f(y(b.q[hi]))}`)
+      .concat(pts.slice().reverse().map(([t, b]) => `${f(x(t))},${f(y(b.q[lo]))}`)).join(' ');
+    s += `<polygon points="${band(0, 4)}" style="fill:var(--fog-outer)"></polygon>`;
+    if (!sg.every(b => b.legacy)) s += `<polygon points="${band(1, 3)}" style="fill:var(--fog-inner)"></polygon>`;
+    s += `<polyline points="${pts.map(([t, b]) => `${f(x(t))},${f(y(b.q[2]))}`).join(' ')}" style="fill:none;stroke:var(--signal);stroke-width:1.5;stroke-linejoin:round"></polyline>`;
+  }
+  // event markers: dashed line and a label at the top; a label that would
+  // collide with the previous one is left out (the line stays)
+  let lastLabel = -1e9;
+  for (const e of evs.slice(-12)) {
+    const xx = x(e.start), col = e.kind === 'jitter' ? '--warn-text' : '--crit-text';
+    s += `<line x1="${f(xx)}" x2="${f(xx)}" y1="${top}" y2="${bot}" style="stroke:var(${col});stroke-width:1;stroke-dasharray:2 3"></line>`;
+    if (xx - lastLabel > 100) {
+      const lab = `${T('st_' + e.kind)} ${(m.to - m.from) > 86400 ? mmdd(e.start) + ' ' : ''}${hhmm(e.start)}`;
+      const left = xx - 4 > L + 90;
+      s += `<text x="${f(left ? xx - 4 : xx + 4)}" y="${top + 10}" text-anchor="${left ? 'end' : 'start'}" style="fill:var(${col});${mono};font-weight:600">${esc(lab)}</text>`;
+      lastLabel = xx;
+    }
+  }
+  // loss strip: 8 px under the chart; loss never recolours the median
+  s += `<rect x="${L}" y="177" width="${R - L}" height="8" style="fill:var(--surface-2)"></rect>`;
+  for (const b of m.buckets) {
+    if (!(b.loss > 0)) continue;
+    const x0 = x(b.t0), x1 = x(b.t1);
+    s += `<rect x="${f(x0)}" y="177" width="${f(Math.max(1.5, x1 - x0))}" height="8" style="fill:var(${lossVar(b.loss)})"><title>${esc(fmtPct(b.loss))}</title></rect>`;
+  }
+  // time axis; the right end is "now", in ink
+  const span = m.to - m.from;
+  const step = TICKS.find(t => span / t <= 7) || 604800;
+  const tz = -new Date().getTimezoneOffset() * 60;
+  for (let t = Math.ceil((m.from + tz) / step) * step - tz; t < m.to; t += step) {
+    const xx = x(t);
+    if (xx < L + 20 || xx > R - 70) continue;
+    s += `<text x="${f(xx)}" y="205" text-anchor="middle" style="fill:var(--ink-muted);${mono}">${step >= 86400 ? mmdd(t) : hhmm(t)}</text>`;
+  }
+  s += `<text x="${R}" y="205" text-anchor="end" style="fill:var(--ink);${mono};font-weight:600">${span > 86400 ? mmdd(m.to) + ' ' : ''}${hhmm(m.to)}</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  return evs;
+}
+
+// ---- dashboard -------------------------------------------------------------------
+const panels = new Map(); // target id -> panel
+let io = null;
+const queue = []; let running = 0;
+
+function statusBadge(st, item) {
+  st = st || 'nodata';
+  const b = el('span', 'b ' + st);
+  let txt = T('st_' + st);
+  if (st === 'loss' && item && isNum(item.loss_pct)) txt += ' ' + fmtPct(item.loss_pct);
+  if (st === 'nodata' && item && item.probe_error) { txt = T('probeErr'); b.title = item.probe_error; }
+  b.textContent = txt;
+  return b;
+}
+function matches(item) {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return [item.name, item.addr, item.group, item.type].some(v => v && String(v).toLowerCase().includes(q));
+}
+
+function makePanel(item) {
+  const wrap = el('div', 'fp-wrap');
+  const fp = el('section', 'fp'); fp.tabIndex = 0;
+  const head = el('div', 'fp-head');
+  const h = el('h2'), hName = el('span'), hState = el('span', 'sr-only');
+  h.append(hName, hState); head.append(h);
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('role', 'img');
+  const note = el('div', 'note', T('loading'));
+  fp.append(head, svg, note);
+  wrap.append(fp);
+  const p = { wrap, fp, hName, hState, svg, note, item };
+  panels.set(item.id, p);
+  // Details only on hover (or keyboard focus): a card floats around the chart,
+  // over its neighbours, without pushing the layout.
+  let tOpen = 0;
+  wrap.addEventListener('mouseenter', () => { clearTimeout(tOpen); tOpen = setTimeout(() => openPop(p), 140); });
+  wrap.addEventListener('mouseleave', () => { clearTimeout(tOpen); closePop(p); });
+  fp.addEventListener('focus', () => openPop(p));
+  wrap.addEventListener('focusout', e => { if (!wrap.contains(e.relatedTarget)) closePop(p); });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(p); });
+  io.observe(wrap);
+  return p;
+}
+function fillHead(p) {
+  const it = p.item;
+  p.hName.textContent = it.name;
+  // No badge on the panel; screen readers still hear the status with the name.
+  p.hState.textContent = ', ' + T('st_' + (it.status || 'nodata'));
+  p.svg.setAttribute('aria-label', T('chartLabel', it.name, range));
+}
+function showNote(p, text) { p.svg.style.display = 'none'; p.note.hidden = false; p.note.textContent = text; }
+function drawPanel(p) {
+  const c = series.get(`${p.item.name}|${range}`);
+  if (!c) { p.model = null; fillHead(p); return showNote(p, T('loading')); }
+  if (c.error) return showNote(p, T('fetchFail', c.error));
+  p.model = c.model;
+  fillHead(p);
+  if (!c.model.buckets.length) { p.events = []; return showNote(p, T('noData')); }
+  p.svg.style.display = ''; p.note.hidden = true;
+  p.events = drawChart(p.svg, c.model, p.item.id);
+}
+
+function enqueue(p) {
+  const c = series.get(`${p.item.name}|${range}`);
+  if (p.queued || (c && Date.now() - c.at < 55000)) return;
+  p.queued = true; queue.push(p); pump();
+}
+function pump() {
+  while (running < 4 && queue.length) {
+    const p = queue.shift(); running++;
+    loadSeries(p).finally(() => { p.queued = false; running--; pump(); });
+  }
+}
+async function loadSeries(p) {
+  const name = p.item.name, r = range, span = RANGES[r];
+  const to = Math.floor(Date.now() / 1000), from = to - span;
+  try {
+    const d = await getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=${span / 60}`);
+    const c = cfgOf(name);
+    series.set(`${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, c ? c.interval_sec : 60) });
+  } catch (e) {
+    series.set(`${name}|${r}`, { at: Date.now(), error: e.message });
+  }
+  if (r === range && panels.get(p.item.id) === p) drawPanel(p);
+}
+
+function renderDash() {
+  const list = summary.targets || [];
+  const shown = list.filter(matches);
+  const box = $('panels'), seen = new Set();
+  shown.forEach(it => {
+    let p = panels.get(it.id);
+    if (p && p.item.name !== it.name) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(it.id); p = null; }
+    if (!p) p = makePanel(it);
+    p.item = it; seen.add(it.id);
+    box.append(p.wrap); // worst first: the order of /api/summary
+    drawPanel(p);
+  });
+  for (const [id, p] of panels) if (!seen.has(id)) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(id); }
+  const empty = $('dashEmpty');
+  empty.hidden = shown.length > 0;
+  empty.textContent = list.length ? T('noMatch', query) : (info.editable ? T('noTargetsEdit') : T('noTargets'));
+  const bad = list.filter(t => BAD.includes(t.status)).length;
+  $('dashSum').textContent = summaryAt ? T(bad ? 'dashSumAnom' : 'dashSum', list.length, range, hhmm(summaryAt / 1000), bad) : '';
+  document.querySelectorAll('#range button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
+}
+
+// ---- hover card --------------------------------------------------------------------
+let openP = null;
+function closePop(p) {
+  if (!p.pop) return;
+  p.pop.remove(); p.pop = null; p.wrap.classList.remove('open');
+  if (openP === p) openP = null;
+}
+function metric(label, value, sub, cls) {
+  const m = el('div', 'm');
+  m.append(el('div', 'l', label), el('div', 'v' + (cls ? ' ' + cls : ''), value), el('div', 's', sub || ''));
+  return m;
+}
+function openPop(p) {
+  if (p.pop) return;
+  if (openP) closePop(openP);
+  openP = p;
+  const it = p.item, st = (p.model && p.model.stats) || {}, c = cfgOf(it.name), long = RANGES[range] > 86400;
+  const pop = el('div', 'fp-pop'); pop.setAttribute('role', 'group'); pop.setAttribute('aria-label', it.name);
+  const topBox = el('div', 'top');
+  const d = detail.get(it.name);
+  const mP50 = metric(T('mP50'), d ? fmtMs(d.p50recent) : '…', T('sWin', fmtMs(st.p50)));
+  const mP95 = metric(T('mP95'), fmtMs(st.p95), d && isNum(d.base95) ? T('sBase', fmtMs(d.base95)) : '', it.status === 'jitter' ? 'warn' : '');
+  const mJit = metric(T('mJitter'), fmtMs(st.jitter), T('sJitter'));
+  const mLoss = metric(T('mLoss'), fmtPct(st.loss), T('sBursts', st.bursts || 0), (st.loss || 0) >= 1 ? 'crit' : '');
+  const mAvail = metric(T('mAvail'), d ? fmtPct(d.avail) : '…', T('sAvail'));
+  topBox.append(mP50, mP95, mJit, mLoss, mAvail);
+  const acts = el('div', 'acts');
+  if (info.editable && c) {
+    const b = el('button', 'btn', T('edit')); b.type = 'button';
+    b.addEventListener('click', () => { closePop(p); location.hash = '#/targets'; setTimeout(() => fillForm(c), 0); });
+    acts.append(b);
+  }
+  topBox.append(acts);
+  const hole = el('div', 'hole');
+  const bottom = el('div', 'bottom');
+  const evBox = el('div', 'ev'); evBox.append(el('h3', '', T('events')));
+  const evs = (p.events || []).slice().reverse();
+  if (!evs.length) evBox.append(el('p', 'hint', T('noEvents')));
+  else {
+    const tb = el('table', 't'), th = el('thead'), hr = el('tr'), body = el('tbody');
+    ['colStart', 'colStatus', 'colWhat', 'colDur'].forEach(k => hr.append(el('th', '', T(k))));
+    th.append(hr); tb.append(th, body);
+    evs.slice(0, 6).forEach(e => {
+      const tr = el('tr'), sc = el('td');
+      sc.append(statusBadge(e.kind));
+      tr.append(el('td', 'mono', (long ? mmdd(e.start) + ' ' : '') + hhmm(e.start)), sc,
+                el('td', '', eventText(e)), el('td', 'mono', e.ongoing ? T('ongoing') : fmtDur(e.end - e.start)));
+      body.append(tr);
+    });
+    evBox.append(tb);
+  }
+  const cfgBox = el('div', 'cfg'); cfgBox.append(el('h3', '', T('config')));
+  const dl = el('dl', 'kv');
+  const kv = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
+  kv(T('cAddr'), it.addr || '–');
+  kv(T('cProto'), typeInfo(it.type).label);
+  if (c) kv(T('cProbe'), T('probeEvery', c.interval_sec, c.pace));
+  kv(T('cGroup'), it.group || '–');
+  kv(T('cRule'), T('rule'));
+  cfgBox.append(dl);
+  bottom.append(evBox, cfgBox);
+  pop.append(topBox, hole, bottom);
+  p.wrap.append(pop); p.pop = pop; p.wrap.classList.add('open');
+  hole.style.height = p.fp.offsetHeight + 'px';
+  pop.style.top = -topBox.offsetHeight + 'px';
+  if (!d || Date.now() - d.at > 60000) loadDetail(it.name).then(() => {
+    const dd = detail.get(it.name);
+    if (p.pop !== pop || !dd) return;
+    mP50.querySelector('.v').textContent = fmtMs(dd.p50recent);
+    mAvail.querySelector('.v').textContent = fmtPct(dd.avail);
+    if (isNum(dd.base95)) mP95.querySelector('.s').textContent = T('sBase', fmtMs(dd.base95));
+  });
+}
+// The hover card's numbers from outside the window: the last 5 minutes, and
+// 30 days of hourly rows for the p95 baseline and availability.
+async function loadDetail(name) {
+  try {
+    const [recent, month] = await Promise.all([
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=5`),
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=43200`)]);
+    const ms = (recent.rounds || []).flatMap(r => r.s ? r.ms || [] : []).sort((a, b) => a - b);
+    let lossW = 0, nW = 0; const p95s = [];
+    for (const b of month.buckets || []) {
+      const n = b.n || 1;
+      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
+      if (isNum(b.p95)) p95s.push([b.p95, n]); else if (b.q) p95s.push([b.q[2], n]);
+    }
+    detail.set(name, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: nW ? 100 - lossW / nW : undefined });
+  } catch (e) { /* the card keeps its dashes */ }
+}
+
+// ---- anomalies ---------------------------------------------------------------------
+function renderAnom() {
+  const all = summary.targets || [];
+  const rows = $('anomRows'); rows.replaceChildren();
+  const bad = all.filter(t => BAD.includes(t.status) && matches(t));
+  bad.forEach(t => {
+    const tr = el('tr', 'click'), sc = el('td');
+    sc.append(statusBadge(t.status, t));
+    tr.append(el('td', '', t.name), sc, el('td', 'mono', t.addr), el('td', 'mono', fmtMs(t.p50)), el('td', 'mono', fmtMs(t.p95)),
+              el('td', 'mono', fmtPct(t.loss_pct)), el('td', 'mono', String(t.bursts || 0)));
+    tr.addEventListener('click', () => { setQuery(t.name); location.hash = '#/'; });
+    rows.append(tr);
+  });
+  $('anomEmpty').hidden = bad.length > 0;
+  const n = all.filter(t => BAD.includes(t.status)).length;
+  $('anomCount').hidden = !n; $('anomCount').textContent = n;
+}
+
+// ---- targets -------------------------------------------------------------------------
+let editingId = 0, optValues = {};
+function renderTargets() {
+  const body = $('tgtRows'); body.replaceChildren();
+  const stOf = name => (summary.targets || []).find(s => s.name === name);
+  cfgs.filter(matches).forEach(t => {
+    const tr = el('tr'), sc = el('td'), s = stOf(t.name);
+    sc.append(statusBadge(s ? s.status : 'nodata', s));
+    tr.append(el('td', '', t.name), sc, el('td', '', typeInfo(t.type).label), el('td', 'mono', t.addr), el('td', '', t.group || ''),
+              el('td', 'mono', t.interval_sec + ' s' + (t.interval_set ? '' : T('fromPace'))));
+    const act = el('td', 'act');
+    if (info.editable) {
+      const ed = el('button', 'btn', T('edit')); ed.type = 'button'; ed.addEventListener('click', () => fillForm(t));
+      const del = el('button', 'btn danger', T('del')); del.type = 'button'; del.addEventListener('click', () => deleteTarget(t));
+      act.append(ed, ' ', del);
+    }
+    tr.append(act); body.append(tr);
+  });
+  $('tgtSum').textContent = T('tgtSum', cfgs.length);
+  $('tgtForm').hidden = !info.editable; $('ieImport').hidden = !info.editable; $('dropHint').hidden = !info.editable;
+  $('roHint').hidden = info.editable !== false;
+}
+function fillForm(t) {
+  if (!info.editable) return;
+  editingId = t ? t.id : 0;
+  $('fType').value = t ? t.type : (probeTypes[0] ? probeTypes[0].type : '');
+  $('fHost').value = t ? t.host : '';
+  $('fPort').value = t && t.port ? t.port : '';
+  $('fName').value = t ? t.name : '';
+  $('fGroup').value = t && t.group ? t.group : '';
+  $('fPace').value = t ? t.pace : 'normal';
+  $('fIv').value = t && t.interval_set ? t.interval_set : '';
+  $('fSave').textContent = T(t ? 'save' : 'add');
+  $('fCancel').hidden = !t;
+  $('tgtErr').textContent = '';
+  optValues = (t && t.options) || {};
+  syncType();
+  if (t) $('fHost').focus();
+}
+// The type's own options, drawn from the spec the server sent (options.go).
+function drawOptions() {
+  const box = $('fOpts'); box.replaceChildren();
+  (typeInfo($('fType').value).options || []).forEach(s => {
+    const id = 'o_' + s.key;
+    let e;
+    if (s.kind === 'bool') {
+      e = el('input'); e.type = 'checkbox';
+      const w = el('label', 'chk'); w.append(e, document.createTextNode(s.label));
+      e.id = id; e.dataset.key = s.key; e.dataset.kind = s.kind; if (s.help) w.title = s.help;
+      e.checked = (s.key in optValues) ? !!optValues[s.key] : !!s.default;
+      box.append(w); return;
+    }
+    const lab = el('label', 'sr-only', s.label); lab.htmlFor = id;
+    if (s.kind === 'choice') {
+      e = el('select', 'field');
+      s.choices.forEach(c => { const o = el('option', '', c); o.value = c; e.append(o); });
+    } else {
+      e = el('input', 'field mono');
+      if (s.kind === 'int') { e.type = 'number'; e.style.width = '96px'; if (s.min != null) e.min = s.min; if (s.max) e.max = s.max; }
+      else { e.size = 16; if (s.max_len) e.maxLength = s.max_len; }
+      e.placeholder = s.label + (s.required ? '' : T('optional'));
+    }
+    e.id = id; e.dataset.key = s.key; e.dataset.kind = s.kind; e.title = s.help || s.label;
+    if (s.required) e.required = true;
+    const v = (s.key in optValues) ? optValues[s.key] : s.default;
+    if (v !== undefined && v !== null) e.value = v;
+    box.append(lab, e);
+  });
+}
+function readOptions() {
+  const out = {};
+  $('fOpts').querySelectorAll('[data-key]').forEach(e => {
+    const k = e.dataset.key, kind = e.dataset.kind;
+    if (kind === 'bool') out[k] = e.checked;
+    else if (e.value === '') return;
+    else out[k] = kind === 'int' ? +e.value : e.value;
+  });
+  return out;
+}
+function syncType() { $('fPort').hidden = !typeInfo($('fType').value).uses_port; drawOptions(); }
+$('fType').addEventListener('change', syncType);
+$('fCancel').addEventListener('click', () => fillForm(null));
+$('tgtForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = { type: $('fType').value, host: $('fHost').value, port: +$('fPort').value || 0,
+                 name: $('fName').value, group: $('fGroup').value, pace: $('fPace').value,
+                 interval_sec: +$('fIv').value || 0, options: readOptions() };
+  try {
+    if (editingId) await sendJSON('PUT', `/api/targets/${editingId}`, body);
+    else await sendJSON('POST', '/api/targets', body);
+    fillForm(null); await refresh(true);
+  } catch (err) { $('tgtErr').textContent = err.message; }
+});
+async function deleteTarget(t) {
+  if (!confirm(T('confirmDel', t.name))) return;
+  try {
+    await sendJSON('DELETE', `/api/targets/${t.id}`);
+    if (editingId === t.id) fillForm(null);
+    await refresh(true);
+  } catch (err) { $('tgtErr').textContent = err.message; }
+}
+
+// Export / import of a netping-targets file (docs/targets-format.md). The server
+// parses and validates; the preview is a dry run of the same request, and the
+// confirmation sends the same bytes again.
+(() => {
+  let pending = null;
+  const msg = (text, bad) => { $('ieMsg').textContent = text; $('ieMsg').className = bad ? 'err' : 'ok-msg'; };
+  const hide = () => { $('iePreview').hidden = true; pending = null; };
+  const addr = r => typeInfo(r.type).uses_port ? (String(r.host).includes(':') ? `[${r.host}]:${r.port}` : `${r.host}:${r.port}`) : r.host;
+  const post = (body, dry) => sendJSON('POST', '/api/targets/import' + (dry ? '?dry_run=1' : ''), body);
+  function show(p, file) {
+    $('ieTitle').textContent = p.name ? `${p.name} (${file})` : file;
+    $('ieSum').textContent = [T('ieAdd', p.add.length), T('ieSkip', p.skip.length), T('ieInvalid', p.invalid.length)].join(' · ');
+    const rows = [
+      ...p.add.map(r => ({ row: r.row, cls: 'add', st: T('ieStAdd'), name: r.name,
+        what: `${typeInfo(r.type).label} ${addr(r)} · ${r.pace || 'normal'}${r.interval ? ' · ' + r.interval + ' s' : ''}`,
+        why: r.restores_history ? T('ieRestore') : '' })),
+      ...p.skip.map(r => ({ row: r.row, cls: 'skip', st: T('ieStSkip'), name: r.name, what: '',
+        why: r.code === 'exists' ? T('ieExists') : r.code === 'duplicate' ? T('ieDupe') : r.reason })),
+      ...p.invalid.map(r => ({ row: r.row, cls: 'invalid', st: T('ieStInvalid'), name: r.name || '', what: '', why: r.error })),
+    ].sort((a, b) => a.row - b.row);
+    const body = $('ieRows'); body.replaceChildren();
+    rows.forEach(r => {
+      const tr = el('tr', r.cls);
+      [['#' + r.row, 'mono'], [r.st, 'st'], [r.name, ''], [r.what, 'mono'], [r.why, '']].forEach(([t, c]) => tr.append(el('td', c, t)));
+      body.append(tr);
+    });
+    $('ieGo').textContent = p.add.length ? T('ieConfirm', p.add.length) : T('ieNothing');
+    $('ieGo').disabled = !p.add.length;
+    $('iePreview').hidden = false;
+  }
+  async function load(file) {
+    hide(); msg('');
+    if (!file) return;
+    if (file.size > 1048576) { msg(T('ieTooBig'), true); return; }
+    try { const body = await file.text(); const p = await post(body, true); pending = body; show(p, file.name); }
+    catch (err) { msg(T('ieFailed') + ' ' + err.message, true); }
+  }
+  $('ieImport').addEventListener('click', () => { $('ieFile').value = ''; $('ieFile').click(); });
+  $('ieFile').addEventListener('change', () => load($('ieFile').files[0]));
+  $('ieCancel').addEventListener('click', () => { hide(); msg(''); });
+  $('ieGo').addEventListener('click', async () => {
+    if (!pending) return;
+    $('ieGo').disabled = true;
+    try { const p = await post(pending, false); hide(); msg(T('ieDone', p.imported)); await refresh(true); }
+    catch (err) { $('ieGo').disabled = false; msg(T('ieFailed') + ' ' + err.message, true); }
+  });
+  const card = $('tgtCard');
+  const files = e => info.editable && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  card.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); card.classList.add('drop'); } });
+  card.addEventListener('dragleave', () => card.classList.remove('drop'));
+  card.addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); card.classList.remove('drop'); load(e.dataTransfer.files[0]); });
+})();
+
+// ---- settings ----------------------------------------------------------------------
+function renderSettings() {
+  const theme = document.documentElement.dataset.theme;
+  document.querySelectorAll('#themeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeV === theme)));
+  const dl = $('srvInfo'); dl.replaceChildren();
+  const kv = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
+  kv(T('sVersion'), info.version ? String(info.version) : '–');
+  if (info.retention_days) kv(T('sRetention'), T('days', info.retention_days));
+  if (info.hot_days) kv(T('sRaw'), T('days', info.hot_days));
+  if (info.editable !== undefined) kv(T('sEditable'), info.editable ? T('yes') : T('no'));
+}
+document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeV;
+  localStorage.setItem('fp_theme', b.dataset.themeV);
+  renderSettings();
+}));
+function setLang(v) {
+  if (!LANGS.includes(v)) return;
+  lang = v; localStorage.setItem('fp_lang', v);
+  applyWords(); renderAll();
+}
+$('lang').addEventListener('change', () => setLang($('lang').value));
+$('lang2').addEventListener('change', () => setLang($('lang2').value));
+
+// ---- routing, search, refresh -------------------------------------------------------
+const ROUTES = { '': 'dash', 'targets': 'targets', 'anomalies': 'anom', 'settings': 'settings' };
+let route = 'dash';
+function applyRoute() {
+  route = ROUTES[location.hash.replace(/^#\/?/, '').split('?')[0]] || 'dash';
+  document.querySelectorAll('[data-page]').forEach(s => { s.hidden = s.dataset.page !== route; });
+  document.querySelectorAll('a.nav').forEach(a => { if (a.dataset.route === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (openP) closePop(openP);
+  renderAll();
+}
+function renderAll() {
+  if (route === 'dash') renderDash();
+  if (route === 'targets') renderTargets();
+  if (route === 'settings') renderSettings();
+  renderAnom();
+  $('fTargets').textContent = (summary.targets || []).length;
+  $('fRetention').textContent = info.retention_days ? T('days', info.retention_days) : '–';
+  $('runText').textContent = summaryOK ? T('run') : T('runBad');
+  $('run').classList.toggle('bad', !summaryOK);
+}
+function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
+$('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(); });
+document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
+  range = b.dataset.r; localStorage.setItem('fp_range', range);
+  renderDash();
+  for (const p of panels.values()) if (p.visible) enqueue(p);
+}));
+window.addEventListener('hashchange', applyRoute);
+let rz = 0;
+window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { for (const p of panels.values()) if (p.model && p.model.buckets.length) drawPanel(p); }, 150); });
+
+// The summary orders and colours the dashboard; series load only for charts on
+// screen (or about to be), four at a time.
+async function refresh(withTargets) {
+  const win = Math.min(RANGES[range], 86400) / 60;
+  try {
+    const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null)]);
+    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
+    if (t) cfgs = t;
+  } catch (e) { summaryOK = false; }
+  renderAll();
+  for (const p of panels.values()) if (p.visible) enqueue(p);
+}
+
+async function start() {
+  applyWords();
+  io = new IntersectionObserver(entries => {
+    for (const en of entries) {
+      const p = [...panels.values()].find(x => x.wrap === en.target);
+      if (!p) continue;
+      p.visible = en.isIntersecting;
+      if (p.visible) enqueue(p);
+    }
+  }, { rootMargin: '400px 0px' });
+  try { info = await getJSON('/api/version'); } catch (e) { info = {}; }
+  if (info.version) $('ver').textContent = 'v' + String(info.version).replace(/^v/, '');
+  // Offer only the time ranges the server keeps data for.
+  if (info.retention_days) {
+    document.querySelectorAll('#range button').forEach(b => { b.hidden = RANGES[b.dataset.r] > info.retention_days * 86400; });
+    if (RANGES[range] > info.retention_days * 86400) range = '6h';
+  }
+  try { probeTypes = await getJSON('/api/probe-types') || []; } catch (e) { probeTypes = []; }
+  const sel = $('fType'); sel.replaceChildren();
+  probeTypes.forEach(p => { const o = el('option', '', p.label); o.value = p.type; sel.append(o); });
+  applyRoute();
+  await refresh(true);
+  if (info.editable) fillForm(null);
+  setInterval(() => refresh(false), 60000);
+  setInterval(() => refresh(true), 300000);
+}
+start();
+</script>
+</body>
+</html>
